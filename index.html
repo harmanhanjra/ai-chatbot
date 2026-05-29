@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SupportBot AI — AI Customer Support Demo by Harmanpreet Singh</title>
+<meta name="description" content="AI chatbot demo with streaming responses, RAG architecture, and 70% query auto-resolution. Built by Harmanpreet Singh." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='75' font-size='80'%3E💬%3C/text%3E%3C/svg%3E" />
+<style>
+  :root {
+    --bg: #0a0b0f; --surface: #14161d; --elevated: #1c1f28; --hover: #232733;
+    --border: rgba(255,255,255,0.08); --text: #f5f7fa; --muted: #9ba3b4; --dim: #5c6275;
+    --brand: #7c5cff; --brand2: #00d4ff; --success: #22d39a; --danger: #ff5c7a;
+    --grad: linear-gradient(135deg, #7c5cff 0%, #00d4ff 100%);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; font-family: 'Inter', -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; overflow: hidden; }
+  body::before {
+    content: ''; position: fixed; inset: 0; z-index: -1;
+    background: radial-gradient(circle at 25% 15%, rgba(124,92,255,0.12) 0%, transparent 50%), radial-gradient(circle at 75% 85%, rgba(0,212,255,0.1) 0%, transparent 50%);
+    animation: drift 20s ease-in-out infinite alternate;
+  }
+  @keyframes drift { to { transform: translate(3%, -3%) scale(1.1); } }
+
+  .app { display: grid; grid-template-columns: 280px 1fr; height: 100vh; }
+  @media (max-width: 800px) { .app { grid-template-columns: 1fr; } aside.sidebar { display: none; } }
+
+  /* Sidebar */
+  aside.sidebar { background: rgba(20,22,29,0.7); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-right: 1px solid var(--border); padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 6px 10px 12px; font-weight: 800; font-size: 16px; }
+  .brand-orb { width: 28px; height: 28px; border-radius: 50%; background: var(--grad); box-shadow: 0 0 12px rgba(124,92,255,0.6); position: relative; animation: pulse 2.5s ease infinite; }
+  @keyframes pulse { 50% { transform: scale(1.1); } }
+  .brand-orb::after { content: ''; position: absolute; inset: 4px; border-radius: 50%; background: var(--bg); }
+
+  .new-chat { padding: 10px 14px; background: var(--grad); border: none; border-radius: 10px; color: white; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: transform .2s; font-family: inherit; font-size: 14px; }
+  .new-chat:hover { transform: translateY(-1px); }
+
+  .section { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; padding: 10px 10px 4px; }
+
+  .quick-q { padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; font-size: 13px; cursor: pointer; color: var(--muted); transition: all .15s; line-height: 1.4; }
+  .quick-q:hover { background: var(--elevated); color: var(--text); border-color: var(--brand); transform: translateX(2px); }
+
+  .stats-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-top: auto; }
+  .stats-card h4 { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 10px; }
+  .stat-row { display: flex; justify-content: space-between; font-size: 12px; padding: 4px 0; }
+  .stat-row strong { color: var(--brand2); }
+
+  /* Main */
+  main { display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .topbar { padding: 14px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; background: rgba(10,11,15,0.5); backdrop-filter: blur(10px); }
+  .agent-chip { display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; background: var(--elevated); border: 1px solid var(--border); border-radius: 100px; }
+  .agent-avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--grad); display: flex; align-items: center; justify-content: center; font-size: 14px; }
+  .agent-name { font-weight: 600; font-size: 13px; }
+  .agent-model { font-size: 11px; color: var(--muted); }
+  .status-pill { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; background: rgba(34,211,154,0.1); border: 1px solid rgba(34,211,154,0.3); border-radius: 100px; font-size: 11px; color: var(--success); font-weight: 600; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); box-shadow: 0 0 6px var(--success); animation: blink 2s ease infinite; }
+  @keyframes blink { 50% { opacity: 0.4; } }
+
+  /* Messages */
+  .messages { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 20px; scroll-behavior: smooth; }
+  .messages::-webkit-scrollbar { width: 6px; }
+  .messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  .msg { display: flex; gap: 12px; max-width: 760px; margin: 0 auto; width: 100%; animation: slideUp .3s cubic-bezier(0.34, 1.56, 0.64, 1); }
+  @keyframes slideUp { from { opacity: 0; transform: translateY(12px); } }
+  .msg-avatar { width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; color: white; }
+  .msg-avatar.user { background: linear-gradient(135deg, #FF3DCB, #7C5CFF); }
+  .msg-avatar.bot { background: var(--grad); }
+  .msg-content { flex: 1; min-width: 0; }
+  .msg-author { font-weight: 600; font-size: 13px; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+  .msg-time { color: var(--dim); font-weight: 400; font-size: 11px; }
+  .msg-body { font-size: 14px; line-height: 1.6; word-wrap: break-word; }
+  .msg-body p { margin-bottom: 8px; }
+  .msg-body p:last-child { margin-bottom: 0; }
+  .msg-body code { background: var(--elevated); padding: 2px 6px; border-radius: 4px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--brand2); }
+  .msg-body ul { margin-left: 20px; margin-bottom: 8px; }
+  .msg-body li { color: var(--muted); margin-bottom: 4px; }
+  .msg-body li strong { color: var(--text); }
+  .msg-body strong { color: var(--text); font-weight: 600; }
+
+  .source-card { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; background: rgba(124,92,255,0.1); border: 1px solid rgba(124,92,255,0.2); border-radius: 100px; font-size: 11px; color: var(--brand2); margin-right: 4px; margin-top: 6px; cursor: pointer; }
+  .source-card:hover { background: rgba(124,92,255,0.2); }
+
+  .typing { display: inline-flex; gap: 4px; padding: 4px 0; }
+  .typing span { width: 6px; height: 6px; background: var(--brand); border-radius: 50%; animation: bounce 1.4s ease infinite; }
+  .typing span:nth-child(2) { animation-delay: .2s; }
+  .typing span:nth-child(3) { animation-delay: .4s; }
+  @keyframes bounce { 0%, 80%, 100% { transform: scale(.5); opacity: .5; } 40% { transform: scale(1); opacity: 1; } }
+
+  .cursor { display: inline-block; width: 6px; height: 14px; background: var(--grad); vertical-align: text-bottom; margin-left: 2px; border-radius: 2px; animation: blink2 1s ease infinite; }
+  @keyframes blink2 { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0.3; } }
+
+  .feedback { display: flex; gap: 6px; margin-top: 12px; }
+  .fb-btn { width: 28px; height: 28px; border-radius: 6px; background: var(--elevated); border: 1px solid var(--border); color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all .2s; font-family: inherit; }
+  .fb-btn:hover { border-color: var(--brand); color: var(--text); }
+  .fb-btn.active.up { background: var(--success); border-color: var(--success); color: black; }
+  .fb-btn.active.down { background: var(--danger); border-color: var(--danger); color: white; }
+
+  /* Empty state */
+  .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px 20px; }
+  .empty-icon { font-size: 72px; margin-bottom: 16px; }
+  .empty h2 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 8px; background: var(--grad); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+  .empty p { color: var(--muted); max-width: 480px; margin-bottom: 24px; }
+  .examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; max-width: 600px; }
+  .example { padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; text-align: left; cursor: pointer; transition: all .2s; }
+  .example:hover { border-color: var(--brand); transform: translateY(-2px); }
+  .example .ico { font-size: 20px; margin-bottom: 6px; }
+  .example .q { font-size: 13px; font-weight: 500; color: var(--text); }
+
+  /* Composer */
+  .composer { padding: 16px 24px 24px; border-top: 1px solid var(--border); }
+  .composer-box { max-width: 760px; margin: 0 auto; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px; transition: all .2s; }
+  .composer-box:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(124,92,255,0.15); }
+  .composer-box textarea { width: 100%; background: transparent; border: none; color: var(--text); font-size: 14px; resize: none; outline: none; min-height: 24px; max-height: 200px; font-family: inherit; line-height: 1.5; }
+  .composer-actions { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .composer-actions .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .icon-btn { width: 32px; height: 32px; border-radius: 8px; background: transparent; border: none; color: var(--muted); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all .15s; }
+  .icon-btn:hover { background: var(--hover); color: var(--text); }
+  .send-btn { width: 36px; height: 36px; border-radius: 50%; background: var(--grad); border: none; color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all .2s; box-shadow: 0 4px 12px rgba(124,92,255,0.3); }
+  .send-btn:hover:not(:disabled) { transform: scale(1.05); box-shadow: 0 6px 16px rgba(124,92,255,0.5); }
+  .send-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  .footer-bar { text-align: center; padding: 16px; color: var(--dim); font-size: 11px; border-top: 1px solid var(--border); }
+  .footer-bar a { color: var(--brand2); text-decoration: none; }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-orb"></div>
+      <span>SupportBot AI</span>
+    </div>
+
+    <button class="new-chat" id="newChat">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      New Conversation
+    </button>
+
+    <div class="section">⚡ Quick Questions</div>
+    <button class="quick-q" data-q="What's your return policy?">📦 What's your return policy?</button>
+    <button class="quick-q" data-q="How do I reset my password?">🔐 How do I reset my password?</button>
+    <button class="quick-q" data-q="When will my order ship?">🚚 When will my order ship?</button>
+    <button class="quick-q" data-q="Do you offer student discounts?">🎓 Do you offer student discounts?</button>
+    <button class="quick-q" data-q="How do I cancel my subscription?">❌ How do I cancel my subscription?</button>
+    <button class="quick-q" data-q="Talk to a human agent">👤 Talk to a human agent</button>
+
+    <div class="stats-card">
+      <h4>📊 Today's Stats</h4>
+      <div class="stat-row"><span>Conversations</span><strong>1,247</strong></div>
+      <div class="stat-row"><span>Auto-resolved</span><strong>873 (70%)</strong></div>
+      <div class="stat-row"><span>Avg response</span><strong>1.2s</strong></div>
+      <div class="stat-row"><span>Satisfaction</span><strong>4.7 / 5 ⭐</strong></div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="topbar">
+      <div class="agent-chip">
+        <div class="agent-avatar">🤖</div>
+        <div>
+          <div class="agent-name">SupportBot</div>
+          <div class="agent-model">GPT-4 · RAG · Streaming</div>
+        </div>
+      </div>
+      <div class="status-pill">
+        <div class="dot"></div>
+        Online
+      </div>
+    </div>
+
+    <div class="messages" id="messages">
+      <div class="empty">
+        <div class="empty-icon">💬</div>
+        <h2>How can I help you today?</h2>
+        <p>I'm your AI support assistant. Ask me anything about your account, orders, products, or policies. I'll find answers from our knowledge base in real-time.</p>
+        <div class="examples">
+          <div class="example" data-q="What's your return policy and how long do I have?">
+            <div class="ico">📦</div>
+            <div class="q">What's your return policy?</div>
+          </div>
+          <div class="example" data-q="How do I track my order?">
+            <div class="ico">🚚</div>
+            <div class="q">How do I track my order?</div>
+          </div>
+          <div class="example" data-q="I want to upgrade my subscription">
+            <div class="ico">⬆️</div>
+            <div class="q">Upgrade my subscription</div>
+          </div>
+          <div class="example" data-q="My account is locked, please help">
+            <div class="ico">🔒</div>
+            <div class="q">My account is locked</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer">
+      <div class="composer-box">
+        <textarea id="input" placeholder="Type your message..." rows="1"></textarea>
+        <div class="composer-actions">
+          <button class="icon-btn" title="Attach"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+          <button class="icon-btn" title="Voice"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg></button>
+          <div class="right">
+            <span style="font-size:11px;color:var(--dim)">Shift+Enter for newline</span>
+            <button class="send-btn" id="sendBtn" disabled>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-bar">
+      💬 SupportBot AI — Demo by <a href="https://harmanhanjra.github.io/portfolio">Harmanpreet Singh</a> · <a href="https://github.com/harmanhanjra/ai-chatbot">GitHub</a>
+    </div>
+  </main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// === Mock RAG knowledge base — realistic responses with sources ===
+const RESPONSES = {
+  return: {
+    keywords: ['return', 'refund', 'policy'],
+    text: `Our return policy is designed to be **hassle-free**:\n\n- **30 days** from delivery for a full refund\n- **Free returns** on items over $50\n- Item must be **unused with original tags**\n- Refunds processed within **3-5 business days**\n\nTo start a return, visit your **Order History** → click "Return" next to the item. Need help with a specific order?`,
+    sources: ['Returns Policy v3.2', 'FAQ - Returns', 'Order Management Guide'],
+  },
+  password: {
+    keywords: ['password', 'reset', 'login', 'forgot'],
+    text: `Resetting your password takes about **30 seconds**:\n\n1. Go to the **login page**\n2. Click **"Forgot password?"**\n3. Enter your email address\n4. Check your inbox for a reset link (arrives within 1-2 min)\n5. Create a new password (min 12 characters)\n\nThe reset link expires after **15 minutes** for security. If you don't see the email, check your spam folder or try \`support@example.com\``,
+    sources: ['Account Security Guide', 'Auth FAQ'],
+  },
+  ship: {
+    keywords: ['ship', 'order', 'track', 'delivery', 'when'],
+    text: `I can check that for you! Here's what typically happens:\n\n- **Standard shipping:** 3-5 business days\n- **Express shipping:** 1-2 business days\n- **International:** 7-14 business days\n\nYou'll receive a **tracking email** within 24 hours of your order being placed. Want me to look up a specific order? Just share your order number (format: \`#ORD-XXXXXX\`).`,
+    sources: ['Shipping Policy', 'Order Tracking Guide'],
+  },
+  discount: {
+    keywords: ['discount', 'student', 'promo', 'coupon'],
+    text: `Yes! We offer several **discount programs**:\n\n- 🎓 **Student discount:** 15% off (verify with .edu email)\n- 💼 **Business plans:** 20% off annual subscriptions\n- 🎉 **First-time customer:** 10% off (code: \`WELCOME10\`)\n- 🔄 **Referral program:** $20 credit for both you and your friend\n\nThe student discount is verified instantly through SheerID. Want me to send you the verification link?`,
+    sources: ['Pricing Page', 'Student Verification Guide'],
+  },
+  cancel: {
+    keywords: ['cancel', 'unsubscribe', 'subscription'],
+    text: `I'm sorry to see you go! 😔 Canceling is **easy and immediate**:\n\n1. Go to **Settings → Billing**\n2. Click **"Cancel subscription"**\n3. Choose a reason (optional, helps us improve)\n4. Confirm cancellation\n\nYou'll keep access until the **end of your current billing period**. No partial refunds, but no future charges either.\n\n💡 *Tip: You can also pause your subscription for up to 3 months if you just need a break.*`,
+    sources: ['Subscription Management', 'Billing FAQ'],
+  },
+  human: {
+    keywords: ['human', 'agent', 'person', 'representative'],
+    text: `Of course! I'm connecting you to a **human agent** now.\n\n📍 Current wait time: **~2 minutes**\n👥 Available agents: **3 online**\n\nWhile you wait, could you briefly describe what you need help with? I'll pass the context along so our agent can help you faster.\n\n*Available Mon-Fri 9 AM - 8 PM CET, Sat 10 AM - 4 PM CET.*`,
+    sources: ['Live Chat Hours'],
+  },
+  account: {
+    keywords: ['account', 'locked', 'access', 'blocked'],
+    text: `Let's get you back in! Account lockouts usually happen for one of these reasons:\n\n- **Too many failed login attempts** (auto-unlocks after 30 min)\n- **Suspicious activity detected** (security review needed)\n- **Unpaid balance** on your account\n\n**Quick fixes:**\n1. Wait 30 minutes and try again\n2. Use **"Forgot password"** to reset and unlock\n3. Verify your identity via email\n\nIf none of these work, I can escalate to our security team. They typically respond within 2 hours.`,
+    sources: ['Account Recovery', 'Security Policy'],
+  },
+  upgrade: {
+    keywords: ['upgrade', 'plan', 'pro', 'premium'],
+    text: `Great choice! Here are our **upgrade options**:\n\n- **Pro** — $19/mo: 10x quotas, priority support, advanced features\n- **Business** — $49/mo per seat: Team collaboration, SSO, audit logs\n- **Enterprise** — Custom: Dedicated CSM, SLA, on-prem option\n\nYou can upgrade anytime from **Settings → Billing**. The new features unlock instantly, and we **prorate** the billing automatically.\n\n💡 *Pro tip: Annual plans get 2 months free.*`,
+    sources: ['Pricing Page', 'Plan Comparison'],
+  },
+};
+
+// === State ===
+let messages = [];
+
+// === Render ===
+function autosize() {
+  const ta = $('input');
+  ta.style.height = 'auto';
+  ta.style.height = Math.min(ta.scrollHeight, 200) + 'px';
+  $('sendBtn').disabled = !ta.value.trim();
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+function renderMarkdown(text) {
+  return escapeHtml(text)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/`(.+?)`/g, '<code>$1</code>')
+    .split(/\n\n+/).map(p => {
+      if (p.match(/^[-*]\s/m)) {
+        return '<ul>' + p.split('\n').map(l => l.replace(/^[-*]\s(.+)/, '<li>$1</li>')).join('') + '</ul>';
+      }
+      if (p.match(/^\d+\.\s/m)) {
+        return '<ol>' + p.split('\n').map(l => l.replace(/^\d+\.\s(.+)/, '<li>$1</li>')).join('') + '</ol>';
+      }
+      return '<p>' + p.replace(/\n/g, '<br>') + '</p>';
+    }).join('');
+}
+
+function clearEmpty() {
+  const empty = $('messages').querySelector('.empty');
+  if (empty) empty.remove();
+}
+
+function addUserMsg(text) {
+  clearEmpty();
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const html = `
+    <div class="msg">
+      <div class="msg-avatar user">U</div>
+      <div class="msg-content">
+        <div class="msg-author">You <span class="msg-time">${time}</span></div>
+        <div class="msg-body"><p>${escapeHtml(text)}</p></div>
+      </div>
+    </div>
+  `;
+  $('messages').insertAdjacentHTML('beforeend', html);
+  $('messages').scrollTop = $('messages').scrollHeight;
+}
+
+function findResponse(query) {
+  const q = query.toLowerCase();
+  for (const [key, r] of Object.entries(RESPONSES)) {
+    for (const kw of r.keywords) {
+      if (q.includes(kw)) return r;
+    }
+  }
+  return {
+    text: `Thanks for your question! I'm searching our knowledge base for: *"${query}"*\n\nBased on similar queries, here's what I found:\n\n- This might be related to **account settings**, **billing**, or **product usage**\n- I can connect you to a **human agent** if you'd like\n- You can also browse our **Help Center** at help.example.com\n\nCould you provide more details about what you're trying to do?`,
+    sources: ['General FAQ', 'Help Center Index'],
+  };
+}
+
+async function addBotResponse(query) {
+  const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const msgId = 'msg-' + Date.now();
+  $('messages').insertAdjacentHTML('beforeend', `
+    <div class="msg">
+      <div class="msg-avatar bot">🤖</div>
+      <div class="msg-content">
+        <div class="msg-author">SupportBot <span class="msg-time">${time}</span></div>
+        <div class="msg-body" id="${msgId}">
+          <div class="typing"><span></span><span></span><span></span></div>
+        </div>
+      </div>
+    </div>
+  `);
+  $('messages').scrollTop = $('messages').scrollHeight;
+
+  // Simulate "thinking" delay
+  await new Promise(r => setTimeout(r, 600 + Math.random() * 400));
+
+  const response = findResponse(query);
+  const body = document.getElementById(msgId);
+  body.innerHTML = '';
+
+  // Stream tokens
+  const tokens = response.text.split(/(\s+)/);
+  let full = '';
+  for (let i = 0; i < tokens.length; i++) {
+    full += tokens[i];
+    body.innerHTML = renderMarkdown(full) + '<span class="cursor"></span>';
+    $('messages').scrollTop = $('messages').scrollHeight;
+    await new Promise(r => setTimeout(r, 20 + Math.random() * 30));
+  }
+  body.innerHTML = renderMarkdown(full);
+
+  // Append sources + feedback
+  if (response.sources) {
+    body.insertAdjacentHTML('beforeend', `
+      <div style="margin-top:12px;font-size:11px;color:var(--dim)">📚 Sources:</div>
+      <div>${response.sources.map(s => `<span class="source-card">📄 ${s}</span>`).join('')}</div>
+    `);
+  }
+  body.insertAdjacentHTML('beforeend', `
+    <div class="feedback">
+      <button class="fb-btn" data-fb="up" title="Helpful">👍</button>
+      <button class="fb-btn" data-fb="down" title="Not helpful">👎</button>
+      <button class="fb-btn" data-fb="copy" title="Copy">📋</button>
+    </div>
+  `);
+  body.querySelectorAll('[data-fb]').forEach(b => {
+    b.onclick = () => {
+      if (b.dataset.fb === 'copy') {
+        navigator.clipboard?.writeText(full);
+      }
+      body.querySelectorAll('[data-fb="up"], [data-fb="down"]').forEach(x => x.classList.remove('active'));
+      b.classList.add('active', b.dataset.fb);
+    };
+  });
+  $('messages').scrollTop = $('messages').scrollHeight;
+}
+
+// === Send ===
+async function send() {
+  const text = $('input').value.trim();
+  if (!text) return;
+  $('input').value = '';
+  autosize();
+  $('sendBtn').disabled = true;
+  addUserMsg(text);
+  await addBotResponse(text);
+  $('sendBtn').disabled = !$('input').value.trim();
+  $('input').focus();
+}
+
+// === Events ===
+$('input').oninput = autosize;
+$('input').onkeydown = e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+};
+$('sendBtn').onclick = send;
+
+document.querySelectorAll('[data-q]').forEach(b => {
+  b.onclick = () => {
+    $('input').value = b.dataset.q;
+    autosize();
+    send();
+  };
+});
+
+$('newChat').onclick = () => {
+  $('messages').innerHTML = '';
+  $('messages').insertAdjacentHTML('beforeend', `
+    <div class="empty">
+      <div class="empty-icon">💬</div>
+      <h2>How can I help you today?</h2>
+      <p>I'm your AI support assistant. Ask me anything about your account, orders, products, or policies.</p>
+      <div class="examples">
+        <div class="example" data-q="What's your return policy?"><div class="ico">📦</div><div class="q">What's your return policy?</div></div>
+        <div class="example" data-q="How do I track my order?"><div class="ico">🚚</div><div class="q">How do I track my order?</div></div>
+        <div class="example" data-q="I want to upgrade my subscription"><div class="ico">⬆️</div><div class="q">Upgrade my subscription</div></div>
+        <div class="example" data-q="My account is locked, please help"><div class="ico">🔒</div><div class="q">My account is locked</div></div>
+      </div>
+    </div>
+  `);
+  document.querySelectorAll('.example').forEach(e => {
+    e.onclick = () => { $('input').value = e.dataset.q; autosize(); send(); };
+  });
+  $('input').focus();
+};
+
+// Init examples
+document.querySelectorAll('.example').forEach(e => {
+  e.onclick = () => { $('input').value = e.dataset.q; autosize(); send(); };
+});
+</script>
+</body>
+</html>
